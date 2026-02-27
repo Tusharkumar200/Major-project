@@ -14,7 +14,8 @@ import uuid
 import base64
 import io
 
-# Import AI services from our modular structure
+
+
 try:
     from backend.services import gemini_chat as gemini_generator
 except Exception as e:
@@ -102,7 +103,7 @@ def _ensure_template_path() -> str:
     return str(template_path)
 
 
-def _generate_with_gemini(topic: str, workdir: Path) -> tuple[Optional[str], Optional[str]]:
+def _generate_with_gemini(topic: str, workdir: Path) -> tuple[Optional[str], Optional[str], Optional[str]]:
     if not gemini_generator:
         raise HTTPException(status_code=500, detail="Gemini module not available")
 
@@ -150,18 +151,25 @@ def _generate_with_gemini(topic: str, workdir: Path) -> tuple[Optional[str], Opt
 
         try:
             if shutil.which("pdflatex"):
-                pdf_path = gemini_generator.compile_latex_with_system(tex_path, export_dir="export")
+                pdf_path, log_path = gemini_generator.compile_latex_with_system(
+                    tex_path, export_dir="export", capture_log=True
+                )
             else:
-                pdf_path = gemini_generator.compile_latex_with_docker(tex_path, export_dir="export")
-        except Exception:
+                pdf_path, log_path = gemini_generator.compile_latex_with_docker(
+                    tex_path, export_dir="export", capture_log=True
+                )
+        except Exception as e:
+            log_path = str(workdir / "export" / "latex_error.log")
+            with open(log_path, "w", encoding="utf-8") as log_file:
+                log_file.write(f"LaTeX compilation failed: {str(e)}\n")
             pdf_path = None
 
-        return tex_path, pdf_path
+        return tex_path, pdf_path, log_path
     finally:
         os.chdir(original_cwd)
 
 
-def _generate_with_groq(topic: str, workdir: Path) -> tuple[Optional[str], Optional[str]]:
+def _generate_with_groq(topic: str, workdir: Path) -> tuple[Optional[str], Optional[str], Optional[str]]:
     if not groq_generator:
         raise HTTPException(status_code=500, detail="Groq module not available")
 
@@ -206,13 +214,20 @@ def _generate_with_groq(topic: str, workdir: Path) -> tuple[Optional[str], Optio
 
         try:
             if shutil.which("pdflatex"):
-                pdf_path = groq_generator.compile_latex_with_system(tex_path, export_dir="export")
+                pdf_path, log_path = groq_generator.compile_latex_with_system(
+                    tex_path, export_dir="export", capture_log=True
+                )
             else:
-                pdf_path = groq_generator.compile_latex_with_docker(tex_path, export_dir="export")
-        except Exception:
+                pdf_path, log_path = groq_generator.compile_latex_with_docker(
+                    tex_path, export_dir="export", capture_log=True
+                )
+        except Exception as e:
+            log_path = str(workdir / "export" / "latex_error.log")
+            with open(log_path, "w", encoding="utf-8") as log_file:
+                log_file.write(f"LaTeX compilation failed: {str(e)}\n")
             pdf_path = None
 
-        return tex_path, pdf_path
+        return tex_path, pdf_path, log_path
     finally:
         os.chdir(original_cwd)
 
@@ -435,9 +450,9 @@ async def generate(req: GenerateRequest):
 
     try:
         if req.provider == "Gemini":
-            tex_path, pdf_path = _generate_with_gemini(topic, run_dir)
+            tex_path, pdf_path, log_path = _generate_with_gemini(topic, run_dir)
         else:
-            tex_path, pdf_path = _generate_with_groq(topic, run_dir)
+            tex_path, pdf_path, log_path = _generate_with_groq(topic, run_dir)
 
         # Store absolute paths in index
         abs_tex = str(Path(tex_path).resolve()) if tex_path else None
@@ -530,7 +545,7 @@ def _detect_from_content(content: str) -> DetectResponse:
     raw = (chat.choices[0].message.content or "").strip()
 
     import re as _re
-    cleaned = _re.sub(r"<think>[\s\S]*?(</think>|$)", "", raw).strip()
+    cleaned = _re.sub(r"꽁[\s\S]*?(꽁|$)", "", raw).strip()
 
     import json as _json
     mjson = _re.search(r"\{[\s\S]*\}", cleaned)
@@ -629,4 +644,4 @@ async def detect_pdf(file: UploadFile = File(...)):
 # Health check
 @app.get("/health")
 async def health():
-    return JSONResponse({"status": "ok"}) 
+    return JSONResponse({"status": "ok"})

@@ -1,19 +1,19 @@
-"""Entrypoint for FastAPI app.
+"""Entrypoint for FastAPI app."""
 
-Load environment variables from a .env file before importing application
-modules so services that read env vars at import time will see them.
-"""
+import sys
+from pathlib import Path
+
+# Add the project root directory to sys.path
+project_root = Path(__file__).resolve().parent.parent
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+
 from dotenv import load_dotenv, find_dotenv
 
-# Locate and load the nearest .env (project root) so service modules
-# that call os.getenv(...) during import see the variables.
 dotenv_path = find_dotenv()
 if dotenv_path:
-	load_dotenv(dotenv_path)
+    load_dotenv(dotenv_path)
 else:
-	# Fallback to default behavior (loads .env in cwd if present)
-	load_dotenv()
+    load_dotenv()
 
-
-# The app is defined in `routes.api`; importing it here exposes `app`
-# for uvicorn: `uvicorn backend.main:app --reload`
+from routes.api import app
